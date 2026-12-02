@@ -1,6 +1,6 @@
 # Foundry — Project Scope (v2)
 
-**Status:** Phase 0 complete (2026-12-02) — loop validated; Phase 1 next
+**Status:** Phase 0 complete (2026-12-02) — loop validated; Phase 1 in progress (greet loop closed end-to-end; worktree isolation = increment 2, see `docs/increments.md`)
 **Date:** 2026-12-02 (v2 — plugin architecture revision)
 **Origin:** [ChatGPT conversation](https://chatgpt.com/share/6b101c96-500c-83e9-a19c-8fbb5b6c3efb), reviewed and re-scoped with OpenCode. A copy lives in the author's Obsidian vault.
 
@@ -52,6 +52,8 @@ Prove the three-agent loop with OpenCode configuration alone.
 
 Register the three agents + `/foundry:new|plan|run|status` commands; task state in `ctx.storage`; drive the loop via `ctx.session.*` in per-task worktrees.
 
+**Status (2026-12-02):** loop machinery MET on `playground/greet` — end-to-end via plugin commands, and crash-resume proven (wedge → interrupt → settle → `/foundry-reset` → rerun). Four plugin defects found and fixed during validation (see `docs/increments.md`). Worktree isolation pending — increment 2 completes this phase.
+
 **Acceptance:** orchestrating the toy build from a spec file works end-to-end via plugin commands; a crashed run resumes from task state.
 
 ### Phase 2 — Gates, memory, spend
@@ -74,7 +76,7 @@ The three-agent team builds a small but real application from a one-paragraph sp
 | --- | --- |
 | Architecture: OpenCode plugin vs standalone orchestrator | **Resolved:** plugin (ADR-0001) |
 | Plugin name | **Resolved:** Foundry (id `foundry`, npm `opencode-foundry`) |
-| Model per role | Open — inherit default for now; strong model for architect/QA review, cheaper for routine tasks later |
+| Model per role | **Partially resolved:** single `model` plugin option pins all spawned sessions (`1a4ba24`); per-role split queued (increment 3, `docs/increments.md`) |
 | WSL2 vs native Windows for long autonomous runs | Open — recommend WSL2 when Docker enters the picture |
 | npm publish timing | Open — after Phase 1 |
 
