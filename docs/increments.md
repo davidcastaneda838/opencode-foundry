@@ -38,10 +38,27 @@ Phase 1's own definition includes worktrees, so this increment *completes*
 Phase 1. Scope, in order:
 
 1. **Verify session-per-directory support.** The blocker named in increment 1.
-   Spike: create a session bound to a `ctx.worktree.create({ projectID:
-   ctx.location.project.id, name: <taskId> })` worktree, confirm the
-   developer session's tools resolve paths inside it. Flag findings against
-   the plugin server docs before building on it.
+   ✅ **VERIFIED by spike, 2026-12-02** (session `ses_dc806026…`, worktree
+   `spike/session-dir`, since cleaned up):
+   - `POST /api/worktree {projectID, name}` creates a detached-HEAD git
+     worktree under `~/.local/share/opencode/worktree/<projPrefix>/<name>`.
+   - `POST /api/session` accepts `location: {directory}`, **and binds
+     `agent` and `model` at create time** — the plugin can drop the
+     `switchAgent`/`switchModel` calls entirely.
+   - Functional proof: a prompt in that session ran `git status` and got
+     "Not currently on any branch" (worktree detached HEAD) instead of
+     "On branch main" — tool execution resolves inside the session's bound
+     directory.
+   - **Cleanup gotcha:** deleting the session then removing the worktree
+     failed with a lingering process lock (`Permission denied` on the
+     directory; git pruned the registration but files stayed locked).
+     The plugin's cleanup policy must tolerate deferred/failed removal and
+     retry after session teardown.
+   - **Bonus discovery:** `parentID` on session create spawns child sessions
+     at the parent's location that report their final reply back as a
+     background result — a structured alternative to marker-scraping for
+     settling tasks. Evaluate in increment 2 design before building on
+     `session.wait` + transcript scraping.
 2. **Wire worktrees into the task lifecycle.** `foundry-run` creates the
    worktree before starting the task session; the task record stores its
    directory; developer prompts receive absolute paths (ADR-0003 consequence
