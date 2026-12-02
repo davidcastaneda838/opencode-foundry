@@ -40,7 +40,7 @@ done. Commit small and often inside the worktree.
     are green; every interface table row and invalid family in FR6–FR10 has an
     automated assertion.
 
-- [ ] **T4 — Clean-install and final verification** · depends-on: T3
+- [x] **T4 — Clean-install and final verification** · depends-on: T3 — `npm ci && npm test` green (20/20); documented commands byte-matched the SPEC table; also committed the previously untracked `SPEC.md` found during fresh-checkout verification.
   - Files: none expected; regenerate `package-lock.json` only if dependency
     resolution changed
   - Do: simulate a fresh checkout with `npm ci`, run the complete suite, execute
