@@ -39,7 +39,7 @@ done. Commit small and often inside the worktree.
     across two child-process runs.
   - Acceptance: `npm test` green (store + todo + cli suites).
 
-- [ ] **T5 — Final verification** · depends-on: T4
+- [x] **T5 — Final verification** · depends-on: T4 — fresh-install check (node_modules wiped → npm install → npm test 52/52 green); no `.todo.json` and no stray files in the repo; diff vs main is only playground/todo/**; all 12 SPEC acceptance items walked and satisfied (results handed to QA; npm `--` passthrough smoke-tested in an isolated temp dir per SPEC risks); no vitest.config.js needed
   - Files: none created; may pin a one-line `vitest.config.js` only if the
     default include glob misses `test/*.test.js` (allowed, see SPEC risks).
   - Do: fresh-checkout style check — `npm install && npm test` green from the
