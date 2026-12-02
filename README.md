@@ -2,8 +2,7 @@
 
 **An OpenCode plugin that turns an idea into working software** — an architect, a developer, and a QA engineer working as a coordinated team, isolated in Git worktrees, with the owner approving plans and merges.
 
-> **Status: Phase 0 — workflow validation (zero plugin code).**
-> We prove the three-agent loop with OpenCode configuration alone before writing any plugin code. If the loop doesn't work manually, the plugin won't fix it.
+> **Status: Phase 0 complete (2026-12-02).** The three-agent loop was validated end-to-end on `playground/todo`: architect spec → owner plan gate → worktree build (T1–T5) → QA verification (58/58 tests, 6 coverage gaps closed) → owner merge gate (`c4d8dfc`). Evidence: `playground/todo/QA-REPORT.md`. Phase 1 — the minimal plugin — is next.
 
 ## The idea
 
@@ -44,7 +43,7 @@ playground/        toy apps used to validate the loop
 
 | Phase | Goal | State |
 | --- | --- | --- |
-| 0 | Prove the 3-agent loop with config alone | **active** |
+| 0 | Prove the 3-agent loop with config alone | **done** |
 | 1 | Minimal plugin: agents + `/foundry:*` commands + task state | planned |
 | 2 | Approval gates, memory, spend caps | planned |
 | 3 | TUI task board, Desktop GUI panels, parallel execution | planned |

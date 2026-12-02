@@ -1,6 +1,6 @@
 # Foundry — Project Scope (v2)
 
-**Status:** Phase 0 active
+**Status:** Phase 0 complete (2026-12-02) — loop validated; Phase 1 next
 **Date:** 2026-12-02 (v2 — plugin architecture revision)
 **Origin:** [ChatGPT conversation](https://chatgpt.com/share/6b101c96-500c-83e9-a19c-8fbb5b6c3efb), reviewed and re-scoped with OpenCode. A copy lives in the author's Obsidian vault.
 
@@ -45,8 +45,8 @@ Prove the three-agent loop with OpenCode configuration alone.
 **Deliverables:** this repository's `.opencode/agents/` (architect, developer, qa), `.opencode/opencode.json` permission policy, `AGENTS.md`, `playground/` with a toy idea.
 
 **Acceptance:**
-- The full loop completes on a small app (CLI todo) with owner approval at plan and merge gates
-- Changes land via worktree + review; no agent overwrites another's work
+- MET 2026-12-02 — full loop completed on the CLI todo app: architect spec → owner plan gate → worktree build (T1–T5) → QA verification (58/58 tests, 6 coverage gaps closed by QA) → owner merge gate; merged to `main` at `c4d8dfc` (evidence: `playground/todo/QA-REPORT.md`)
+- MET 2026-12-02 — changes landed via worktree + review; no agent overwrote another's work
 
 ### Phase 1 — Minimal plugin
 
