@@ -30,7 +30,7 @@ done. Commit small and often inside the worktree.
   - Acceptance: `npx vitest run test/todo.test.js` green — covers FR2–FR7, FR9
     logic (add echo text, empty list text, ordering, id rules).
 
-- [ ] **T4 — CLI wiring (bin/todo.js)** · depends-on: T2, T3
+- [x] **T4 — CLI wiring (bin/todo.js)** · depends-on: T2, T3 — bin/todo.js (dispatch to lib, pinned stdout/stderr, exitCode-based exits, FR1–FR12) + test/cli.test.js (22 child-process tests in temp cwds incl. all error paths + two-run persistence); npm test 52/52 green
   - Files: `bin/todo.js`, `test/cli.test.js`
   - Do: argv parsing + dispatch to lib, pinned stdout/stderr strings, exit
     codes 0/1 (FR1–FR12). Integration tests spawn `process.execPath` +
