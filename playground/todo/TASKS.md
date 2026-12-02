@@ -13,7 +13,7 @@ done. Commit small and often inside the worktree.
   - Acceptance: `npm install` succeeds; `npm run todo` exits 1 with usage on
     stderr (a stub `bin/todo.js` printing usage is acceptable here, replaced in T4); `cat package.json` shows no runtime deps.
 
-- [ ] **T2 — Store module (load/save)** · depends-on: T1
+- [x] **T2 — Store module (load/save)** · depends-on: T1 — lib/store.js (load: missing→[], invalid JSON→pinned throw; save: 2-space indent, trailing newline, UTF-8) + test/store.test.js, 9 tests green (vitest run test/store.test.js)
   - Files: `lib/store.js`, `test/store.test.js`
   - Do: `load(filePath)` → parsed array; missing file → `[]`; invalid JSON →
     throw with message `.todo.json is not valid JSON`; `save(filePath, tasks)`
