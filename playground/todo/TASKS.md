@@ -21,7 +21,7 @@ done. Commit small and often inside the worktree.
     a temp dir per test (FR13 rules apply to any file writes).
   - Acceptance: `npx vitest run test/store.test.js` green.
 
-- [ ] **T3 — Pure task operations** · depends-on: none (can parallel T2 after T1)
+- [x] **T3 — Pure task operations** · depends-on: none (can parallel T2 after T1) — lib/todo.js (addTodo/markDone/removeTodo return {tasks, task} or null→FR9; formatList with pinned ordering; echo helpers) + test/todo.test.js, 21 tests green; full suite 30 green
   - Files: `lib/todo.js`, `test/todo.test.js`
   - Do: `addTodo(tasks, text)` → returns new array with id = max+1 (else 1);
     `markDone(tasks, id)`, `removeTodo(tasks, id)` (no renumbering; unknown id
