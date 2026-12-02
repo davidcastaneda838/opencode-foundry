@@ -16,7 +16,7 @@ done. Commit small and often inside the worktree.
     `node bin/greet.js` exits 1 with empty stdout and exactly
     `Usage: node bin/greet.js <name> [--formal]\n` on stderr.
 
-- [ ] **T2 — Implement formatter and valid CLI behavior** · depends-on: T1
+- [x] **T2 — Implement formatter and valid CLI behavior** · depends-on: T1 — Added pure `formatGreeting`, strict grammar validation/dispatch in the CLI, formatter unit tests, and success-path CLI tests.
   - Files: `lib/greet.js`, `bin/greet.js`, `test/greet.test.js`,
     `test/cli.test.js`
   - Do: add pure `formatGreeting(name, formal = false)` per FR2–FR3. Replace the
