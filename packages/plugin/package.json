@@ -7,8 +7,14 @@
   "exports": {
     ".": "./src/index.ts"
   },
+  "scripts": {
+    "test": "vitest run"
+  },
   "dependencies": {
     "@opencode/plugin": "latest",
     "foundry-core": "*"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.2"
   }
 }

@@ -9,6 +9,9 @@
 //     only through the core workflow state machines
 //   - sessions run in the current project location; per-task worktree
 //     isolation is increment 2 (needs verified session-per-directory support)
+//   - stored file refs (ideaRef/specRef/tasksRef) are project-relative
+//     display strings; plugin-side file access resolves them against
+//     ctx.location.directory, never process.cwd() (ADR-0003)
 //
 // The host context is typed structurally (see Ctx) on purpose: the plugin
 // must not depend on unpublished SDK type names, and each host API used here
@@ -29,6 +32,7 @@ import {
 } from "foundry-core";
 import { AGENTS } from "./agents";
 import { kvFromStorage, type HostStorage } from "./kv";
+import { resolveRef } from "./paths";
 
 // ---------------------------------------------------------------------------
 // Structural host types (verified against https://opencode.ai/docs/build/plugins/server)
@@ -47,6 +51,12 @@ interface CommandEditor {
 }
 
 interface Ctx {
+  // Verified against https://opencode.ai/docs/build/plugins/server:
+  // ctx.location describes where this plugin instance is loaded. The
+  // server process's own CWD is the background service's CWD, NOT the
+  // project's — file refs must resolve against location.directory
+  // (ADR-0003), never process.cwd().
+  location: { directory: string };
   storage: HostStorage;
   agent: { transform(callback: (editor: AgentEditor) => void): Promise<unknown> };
   command: { transform(callback: (editor: CommandEditor) => void): Promise<unknown> };
@@ -98,6 +108,7 @@ export default Plugin.define({
   id: "foundry",
   async setup(host) {
     const ctx = host as unknown as Ctx;
+    const root = ctx.location.directory;
     const kv: KV = kvFromStorage(ctx.storage);
     const projects = new ProjectRepo(kv);
     const tasks = new TaskRepo(kv);
@@ -333,7 +344,9 @@ export default Plugin.define({
             // Import TASKS.md into the store once.
             let all = await tasks.list(project.id);
             if (all.length === 0) {
-              const specs = parseTasksMarkdown(await readFile(project.tasksRef, "utf8"));
+              const specs = parseTasksMarkdown(
+                await readFile(resolveRef(root, project.tasksRef), "utf8"),
+              );
               if (specs.length === 0) {
                 await say(sessionID, `Foundry: no tasks parsed from ${project.tasksRef} — stopping instead of guessing.`);
                 return;
