@@ -30,7 +30,7 @@ done. Commit small and often inside the worktree.
     `node bin/repeat.js ab 3` prints exactly `ababab` and exits 0;
     `node bin/repeat.js ab 3 --sep -` prints exactly `ab-ab-ab` and exits 0.
 
-- [ ] **T3 — Complete CLI error and edge-case coverage** · depends-on: T2
+- [x] **T3 — Complete CLI error and edge-case coverage** · depends-on: T2 — Extended child-process tests for every invalid family, quoted multi-word text with a separator, and leading-zero counts; no implementation change was needed.
   - Files: `test/cli.test.js`; `bin/repeat.js` only to fix an implementation
     defect exposed by tests (stop and flag any SPEC contradiction)
   - Do: extend child-process tests to cover exact streams and exit codes for
