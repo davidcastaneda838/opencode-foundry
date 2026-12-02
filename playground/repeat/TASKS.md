@@ -44,7 +44,7 @@ done. Commit small and often inside the worktree.
     suite are green; every interface table row and invalid family in FR5–FR10
     has an automated assertion.
 
-- [ ] **T4 — Clean-install and final verification** · depends-on: T3
+- [x] **T4 — Clean-install and final verification** · depends-on: T3 — `npm ci && npm test` green (33/33); both success commands and two invalid families byte-matched the SPEC table; no unexpected generated files, lockfile unchanged.
   - Files: none expected; regenerate `package-lock.json` only if dependency
     resolution changed
   - Do: simulate a fresh checkout with `npm ci`, run the complete suite,
