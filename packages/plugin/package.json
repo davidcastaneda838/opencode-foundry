@@ -1,0 +1,14 @@
+{
+  "name": "opencode-foundry",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Foundry - OpenCode plugin orchestrating an architect/developer/QA agent team (Phase 1 increment 1: in-location sessions, no worktree isolation yet)",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@opencode/plugin": "latest",
+    "foundry-core": "*"
+  }
+}

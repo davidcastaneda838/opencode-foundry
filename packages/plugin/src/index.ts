@@ -1,0 +1,418 @@
+// Foundry — OpenCode plugin, server part. Phase 1, increment 1:
+//
+//   - registers the architect/developer/qa agents (by id, overriding the
+//     Phase 0 .md definitions while loaded; those remain the toggle-off
+//     fallback)
+//   - /foundry-new, /foundry-plan, /foundry-run, /foundry-approve,
+//     /foundry-status commands
+//   - task state in ctx.storage via the core KV port; project phases move
+//     only through the core workflow state machines
+//   - sessions run in the current project location; per-task worktree
+//     isolation is increment 2 (needs verified session-per-directory support)
+//
+// The host context is typed structurally (see Ctx) on purpose: the plugin
+// must not depend on unpublished SDK type names, and each host API used here
+// is verified against the plugin server docs. Marker scraping of transcripts
+// (settleTask) is deliberately crude but schema-independent.
+
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { Plugin } from "@opencode/plugin";
+import {
+  parseTasksMarkdown,
+  pickNextTask,
+  ProjectRepo,
+  TaskRepo,
+  type KV,
+  type Project,
+  type Task,
+} from "foundry-core";
+import { AGENTS } from "./agents";
+import { kvFromStorage, type HostStorage } from "./kv";
+
+// ---------------------------------------------------------------------------
+// Structural host types (verified against https://opencode.ai/docs/build/plugins/server)
+// ---------------------------------------------------------------------------
+
+interface AgentEditor {
+  update(id: string, update: (agent: Record<string, unknown>) => void): void;
+}
+
+interface CommandEditor {
+  add(definition: {
+    name: string;
+    description?: string;
+    execute: (invocation: { sessionID: string; prompt: { text: string } }) => Promise<void>;
+  }): void;
+}
+
+interface Ctx {
+  storage: HostStorage;
+  agent: { transform(callback: (editor: AgentEditor) => void): Promise<unknown> };
+  command: { transform(callback: (editor: CommandEditor) => void): Promise<unknown> };
+  session: {
+    create(input?: { title?: string }): Promise<{ id: string }>;
+    switchAgent(input: { sessionID: string; agent: string }): Promise<unknown>;
+    prompt(input: { sessionID: string; text: string }): Promise<unknown>;
+    wait(input: { sessionID: string }): Promise<void>;
+    synthetic(input: { sessionID: string; text: string }): Promise<unknown>;
+    context(input: { sessionID: string }): Promise<unknown>;
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+const slug = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40) || "project";
+
+/** Last "TASK DONE: <id>" / "TASK FAILED: <id>" marker in a session transcript. */
+function lastMarker(transcript: unknown): { outcome: "done" | "failed"; taskId: string } | undefined {
+  const blob = JSON.stringify(transcript);
+  const matches = [...blob.matchAll(/TASK (DONE|FAILED): ?([A-Za-z0-9_-]+)/g)];
+  const last = matches.at(-1);
+  if (!last) return undefined;
+  return { outcome: last[1] === "DONE" ? "done" : "failed", taskId: last[2] };
+}
+
+function taskTally(tasks: Task[]): string {
+  const done = tasks.filter((t) => t.status === "done").length;
+  const current = tasks.find((t) => t.status === "in_progress");
+  const failed = tasks.filter((t) => t.status === "failed").length;
+  const bits = [`${done}/${tasks.length} done`];
+  if (current) bits.push(`${current.id} in_progress (session ${current.sessionId ?? "?"})`);
+  if (failed) bits.push(`${failed} failed`);
+  return bits.join(", ");
+}
+
+// ---------------------------------------------------------------------------
+// Plugin
+// ---------------------------------------------------------------------------
+
+export default Plugin.define({
+  id: "foundry",
+  async setup(host) {
+    const ctx = host as unknown as Ctx;
+    const kv: KV = kvFromStorage(ctx.storage);
+    const projects = new ProjectRepo(kv);
+    const tasks = new TaskRepo(kv);
+
+    // --- Agents ------------------------------------------------------------
+
+    await ctx.agent.transform((editor) => {
+      for (const [id, def] of Object.entries(AGENTS)) {
+        editor.update(id, (agent) => {
+          agent.description = def.description;
+          agent.system = def.system;
+          agent.mode = "all";
+        });
+      }
+    });
+
+    // --- Shared command helpers --------------------------------------------
+
+    const say = (sessionID: string, text: string) => ctx.session.synthetic({ sessionID, text });
+    const fail = (sessionID: string, err: unknown) =>
+      say(sessionID, `Foundry error: ${err instanceof Error ? err.message : String(err)}`);
+
+    const firstArg = (text: string) => text.trim().split(/\s+/).filter(Boolean)[0];
+
+    const loadProject = async (sessionID: string, raw: string | undefined) => {
+      if (!raw) {
+        await say(sessionID, "Usage: provide a project id (see /foundry-status).");
+        return undefined;
+      }
+      const project = await projects.get(raw);
+      if (!project) await say(sessionID, `Unknown Foundry project: ${raw}`);
+      return project;
+    };
+
+    /** Wait for a task's session to finish and record the outcome. Skips when
+     * the task is no longer in_progress (a previous settle already ran). */
+    const settleTask = async (projectId: string, taskId: string, sessionId: string) => {
+      const task = await tasks.get(projectId, taskId);
+      if (!task || task.status !== "in_progress") return;
+      let marker: ReturnType<typeof lastMarker>;
+      try {
+        await ctx.session.wait({ sessionID: sessionId });
+        marker = lastMarker(await ctx.session.context({ sessionID: sessionId }));
+      } catch (err) {
+        marker = { outcome: "failed", taskId }; // session gone: treat as failure
+        await tasks.update(projectId, taskId, (t) => ({
+          ...t,
+          error: `session error: ${err instanceof Error ? err.message : String(err)}`,
+        }));
+      }
+      if (marker && marker.taskId !== taskId) {
+        // Model finished but reported a different id — treat as failed attempt.
+        await tasks.update(projectId, taskId, (t) => ({
+          ...t,
+          error: `session reported ${marker.taskId}, expected ${taskId}`,
+        }));
+        await tasks.setStatus(projectId, taskId, "failed");
+        return;
+      }
+      if (!marker || marker.outcome === "failed") {
+        const reason = marker ? "task reported failure" : "no TASK DONE/FAILED marker in transcript";
+        await tasks.update(projectId, taskId, (t) => ({ ...t, error: reason }));
+        await tasks.setStatus(projectId, taskId, "failed");
+        return;
+      }
+      await tasks.setStatus(projectId, taskId, "done");
+    };
+
+    /** Start (or resume) one task in a fresh developer session. Fire-and-forget:
+     * the command returns immediately; completion settles the task record. */
+    const startTask = async (projectId: string, task: Task, appDir: string) => {
+      const started = await tasks.setStatus(projectId, task.id, "in_progress");
+      const session = await ctx.session.create({
+        title: `foundry: ${projectId}/${task.id} ${task.title}`,
+      });
+      await tasks.update(projectId, task.id, (t) => ({ ...t, sessionId: session.id }));
+      await ctx.session.switchAgent({ sessionID: session.id, agent: "developer" });
+      await ctx.session.prompt({
+        sessionID: session.id,
+        text: [
+          `Read ${appDir}/SPEC.md and ${appDir}/TASKS.md in the repository.`,
+          `Execute ONLY task ${task.id} (its depends-on entries are already satisfied).`,
+          `Implement it, keep the test suite green, tick the ${task.id} checkbox in TASKS.md, commit small and often.`,
+          `Never push. Finish your final message with exactly one line:`,
+          `"TASK DONE: ${task.id}" on success, or "TASK FAILED: ${task.id}: <reason>" on failure.`,
+        ].join("\n"),
+      });
+      void (async () => {
+        try {
+          await ctx.session.wait({ sessionID: session.id });
+          await settleTask(projectId, task.id, session.id);
+        } catch (err) {
+          await tasks
+            .update(projectId, task.id, (t) => ({
+              ...t,
+              error: `orchestration error: ${err instanceof Error ? err.message : String(err)}`,
+            }))
+            .catch(() => undefined);
+          await tasks.setStatus(projectId, task.id, "failed").catch(() => undefined);
+        }
+      })();
+      return started;
+    };
+
+    // --- Commands ------------------------------------------------------------
+
+    await ctx.command.transform((editor) => {
+      editor.add({
+        name: "foundry-new",
+        description: "Foundry: register a project from an idea file (/foundry-new <ideaPath> [name])",
+        execute: async ({ sessionID, prompt }) => {
+          try {
+            const args = prompt.text.trim().split(/\s+/).filter(Boolean);
+            if (args.length === 0) {
+              await say(sessionID, "Usage: /foundry-new <ideaPath> [name]");
+              return;
+            }
+            const ideaRef = args[0];
+            const fallback = slug(ideaRef.replace(/^playground\//, "").replace(/\/IDEA\.md$/i, ""));
+            const project = await projects.create({
+              id: slug(args[1] ?? fallback),
+              name: args[1] ?? fallback,
+              ideaRef,
+            });
+            await say(
+              sessionID,
+              `Foundry project created: ${project.id} (idea: ${ideaRef}).\nNext: /foundry-plan ${project.id}`,
+            );
+          } catch (err) {
+            await fail(sessionID, err);
+          }
+        },
+      });
+
+      editor.add({
+        name: "foundry-plan",
+        description: "Foundry: have the architect produce SPEC.md + TASKS.md (/foundry-plan <projectId>)",
+        execute: async ({ sessionID, prompt }) => {
+          try {
+            const project = await loadProject(sessionID, firstArg(prompt.text));
+            if (!project) return;
+            if (project.phase !== "idea") {
+              await say(
+                sessionID,
+                `Project ${project.id} is in phase "${project.phase}" — /foundry-plan applies to phase "idea".`,
+              );
+              return;
+            }
+            if (!project.ideaRef) {
+              await say(sessionID, `Project ${project.id} has no ideaRef.`);
+              return;
+            }
+            const appDir = path.dirname(project.ideaRef).replace(/\\/g, "/");
+            const specRef = `${appDir}/SPEC.md`;
+            const tasksRef = `${appDir}/TASKS.md`;
+            await projects.transition(project.id, "spec_started");
+            await projects.update(project.id, (d) => ({ ...d, specRef, tasksRef }));
+
+            const session = await ctx.session.create({ title: `foundry: plan ${project.name}` });
+            await ctx.session.switchAgent({ sessionID: session.id, agent: "architect" });
+            await ctx.session.prompt({
+              sessionID: session.id,
+              text: [
+                `Read ${project.ideaRef} and produce the build plan exactly as your role defines:`,
+                `write ${specRef} and ${tasksRef} (follow AGENTS.md).`,
+                `Ask questions only if something blocks a usable spec.`,
+              ].join("\n"),
+            });
+            await ctx.session.wait({ sessionID: session.id });
+            await projects.transition(project.id, "spec_written");
+            await say(
+              sessionID,
+              `Foundry: plan written for ${project.id} (architect session ${session.id}).\nReview ${specRef} and ${tasksRef}, then: /foundry-approve ${project.id}`,
+            );
+          } catch (err) {
+            await fail(sessionID, err);
+          }
+        },
+      });
+
+      editor.add({
+        name: "foundry-approve",
+        description: "Foundry: record an owner gate approval (/foundry-approve <projectId>)",
+        execute: async ({ sessionID, prompt }) => {
+          try {
+            const project = await loadProject(sessionID, firstArg(prompt.text));
+            if (!project) return;
+            if (project.phase === "awaiting_plan") {
+              await projects.transition(project.id, "plan_approved");
+              await say(
+                sessionID,
+                `Foundry: gate 1 passed — plan for ${project.id} approved, build phase started.\nNext: /foundry-run ${project.id} (repeat as tasks complete; /foundry-status ${project.id} to watch).`,
+              );
+              return;
+            }
+            if (project.phase === "awaiting_merge") {
+              await projects.transition(project.id, "merge_approved");
+              await say(
+                sessionID,
+                `Foundry: gate 2 recorded — ${project.id} marked merged. (Owner performs the git merge; the plugin records the decision.)`,
+              );
+              return;
+            }
+            await say(
+              sessionID,
+              `Nothing to approve: ${project.id} is in phase "${project.phase}". Gates apply at "awaiting_plan" and "awaiting_merge".`,
+            );
+          } catch (err) {
+            await fail(sessionID, err);
+          }
+        },
+      });
+
+      editor.add({
+        name: "foundry-run",
+        description: "Foundry: run the next ready task for a project (/foundry-run <projectId>)",
+        execute: async ({ sessionID, prompt }) => {
+          try {
+            const project = await loadProject(sessionID, firstArg(prompt.text));
+            if (!project) return;
+            if (project.phase !== "building") {
+              await say(
+                sessionID,
+                `Project ${project.id} is in phase "${project.phase}" — /foundry-run applies to phase "building" (approve the plan first).`,
+              );
+              return;
+            }
+            if (!project.tasksRef) {
+              await say(sessionID, `Project ${project.id} has no tasksRef.`);
+              return;
+            }
+
+            // Import TASKS.md into the store once.
+            let all = await tasks.list(project.id);
+            if (all.length === 0) {
+              const specs = parseTasksMarkdown(await readFile(project.tasksRef, "utf8"));
+              if (specs.length === 0) {
+                await say(sessionID, `Foundry: no tasks parsed from ${project.tasksRef} — stopping instead of guessing.`);
+                return;
+              }
+              for (const spec of specs) {
+                if (await tasks.get(project.id, spec.id)) continue;
+                await tasks.create(project.id, {
+                  id: spec.id,
+                  title: spec.title,
+                  dependsOn: spec.dependsOn,
+                });
+                if (spec.done) {
+                  await tasks.setStatus(project.id, spec.id, "in_progress");
+                  await tasks.setStatus(project.id, spec.id, "done");
+                }
+              }
+              all = await tasks.list(project.id);
+            }
+
+            // Resume: settle an interrupted in_progress task before starting new work.
+            const interrupted = all.find((t) => t.status === "in_progress" && t.sessionId);
+            if (interrupted) {
+              await settleTask(project.id, interrupted.id, interrupted.sessionId!);
+              all = await tasks.list(project.id);
+            }
+
+            const next = pickNextTask(all);
+            if (!next) {
+              if (all.length > 0 && all.every((t) => t.status === "done")) {
+                await projects.transition(project.id, "build_completed");
+                await say(
+                  sessionID,
+                  `Foundry: all tasks done for ${project.id}. Next: QA — switch to the qa agent and verify against ${project.specRef}, then /foundry-approve ${project.id} after merging.`,
+                );
+                return;
+              }
+              const waiting = all.filter((t) => t.status !== "done").map((t) => `${t.id}[${t.status}]`);
+              await say(
+                sessionID,
+                `Foundry: no runnable task for ${project.id} (waiting/failed: ${waiting.join(", ")}). Fix or reset the listed tasks and re-run.`,
+              );
+              return;
+            }
+
+            await startTask(project.id, next, path.dirname(project.tasksRef).replace(/\\/g, "/"));
+            await say(
+              sessionID,
+              `Foundry: started ${next.id} — ${next.title} (settles itself; watch with /foundry-status ${project.id}).`,
+            );
+          } catch (err) {
+            await fail(sessionID, err);
+          }
+        },
+      });
+
+      editor.add({
+        name: "foundry-status",
+        description: "Foundry: list projects, phases, and task state (/foundry-status)",
+        execute: async ({ sessionID }) => {
+          try {
+            const all = await projects.list();
+            if (all.length === 0) {
+              await say(sessionID, "Foundry: no projects. Start one with /foundry-new <ideaPath>.");
+              return;
+            }
+            const lines: string[] = ["Foundry projects:"];
+            for (const project of all) {
+              lines.push(
+                `- ${project.id} [${project.phase}]${project.ideaRef ? ` idea: ${project.ideaRef}` : ""}`,
+              );
+              const list = await tasks.list(project.id);
+              if (list.length > 0) lines.push(`  tasks: ${taskTally(list)}`);
+            }
+            await say(sessionID, lines.join("\n"));
+          } catch (err) {
+            await fail(sessionID, err);
+          }
+        },
+      });
+    });
+  },
+});

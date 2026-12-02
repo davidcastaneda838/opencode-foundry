@@ -1,5 +1,6 @@
 {
   "$schema": "https://opencode.ai/config.json",
+  "plugins": ["opencode-foundry"],
   "permissions": [
     { "action": "edit", "resource": "*", "effect": "allow" },
     { "action": "shell", "resource": "*", "effect": "ask" },

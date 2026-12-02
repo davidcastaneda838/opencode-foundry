@@ -31,11 +31,14 @@ Permission prompts during the loop are the supervised mode working as designed.
 
 ```
 .opencode/
-  agents/          architect.md · developer.md · qa.md   ← Phase 0 deliverable
-  opencode.json    project permission policy
+  agents/          architect.md · developer.md · qa.md   ← Phase 0 deliverable (manual-mode fallback)
+  opencode.json    project permission policy + plugin registration
 docs/
   scope.md         project scope (v2, plugin architecture)
   decisions/       architecture decision records (ADRs)
+packages/
+  core/            foundry-core — task model, state machines, KV port (no harness imports)
+  plugin/          opencode-foundry — the OpenCode plugin (thin adapter)
 playground/        toy apps used to validate the loop
 ```
 
