@@ -54,25 +54,36 @@ Phase 1. Scope, in order:
      directory; git pruned the registration but files stayed locked).
      The plugin's cleanup policy must tolerate deferred/failed removal and
      retry after session teardown.
+   - **`branch` needs an existing ref:** `{branch: "foundry/spike-test"}`
+     fails with "fatal: invalid reference" — the API never creates branches,
+     so the developer session creates the build branch itself (ADR-0004).
    - **Bonus discovery:** `parentID` on session create spawns child sessions
      at the parent's location that report their final reply back as a
      background result — a structured alternative to marker-scraping for
      settling tasks. Evaluate in increment 2 design before building on
      `session.wait` + transcript scraping.
-2. **Wire worktrees into the task lifecycle.** `foundry-run` creates the
-   worktree before starting the task session; the task record stores its
-   directory; developer prompts receive absolute paths (ADR-0003 consequence
-   — a worktree is a different directory); `foundry-status` shows the
-   worktree per in-progress task.
-3. **Merge & cleanup policy.** On `done`: owner merges (gate stays theirs);
-   on `failed`/`reset`: worktree removed or reused — decide with an ADR if
-   the policy is non-obvious. Nothing pushed, ever.
+2. **Wire worktrees into the task lifecycle.** ✅ **Implemented, 2026-12-02**
+   (ADR-0004): one build worktree per project (`<projectId>/build`, recorded
+   on `Project.worktree`), created on first `/foundry-run`, reused by all
+   sequential tasks; developer sessions bind `location`/`agent`/`model` at
+   create time; the developer creates branch `foundry/<projectId>` itself
+   (the API's `branch` needs an existing ref); plan files ride the branch
+   when uncommitted; gate-2 approval attempts best-effort worktree removal
+   with deferred-failure tolerance; `/foundry-status` shows the worktree.
+3. **Merge & cleanup policy.** ✅ Covered by ADR-0004: cleanup is
+   best-effort at gate 2 (`worktree.remove(force: false)`), tolerated to
+   defer on lingering locks — branch refs are never deleted by worktree
+   removal, so deferred cleanup cannot discard committed work. Nothing
+   pushed, ever.
 4. **Multi-task safety.** Two projects may run concurrently; worktree names
    are per-project (`greet/T3` vs `todo/T2`); document collision behavior.
 
-**Acceptance:** a two-task project builds with each task isolated in its own
-worktree; an interrupted run resumes from task state; `foundry-status`
-reflects worktree and task state throughout.
+**Acceptance:** a multi-task project builds inside one build worktree with
+the developer session bound to it (sessions never touch the canonical
+checkout); an interrupted run resumes from task state; `/foundry-status`
+reflects the worktree throughout; gate-2 approval cleans it up or defers
+cleanly. (Per-task worktrees are deliberately deferred to Phase 3 — see
+ADR-0004.)
 
 ## Increment 3 — loop hardening (queued, evidence-driven)
 

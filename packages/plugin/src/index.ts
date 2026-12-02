@@ -7,8 +7,12 @@
 //     /foundry-status commands
 //   - task state in ctx.storage via the core KV port; project phases move
 //     only through the core workflow state machines
-//   - sessions run in the current project location; per-task worktree
-//     isolation is increment 2 (needs verified session-per-directory support)
+//   - increment 2: each project's build runs in ONE worktree (created on
+//     the first /foundry-run, reused for all sequential tasks — per-task
+//     worktrees would break dependency chains; parallel per-task isolation
+//     is Phase 3). Developer sessions bind location/agent/model at create
+//     time (spike-verified) and create the build branch themselves: the
+//     worktree API's `branch` requires an already-existing ref
 //   - stored file refs (ideaRef/specRef/tasksRef) are project-relative
 //     display strings; plugin-side file access resolves them against
 //     ctx.location.directory, never process.cwd() (ADR-0003)
@@ -24,7 +28,7 @@
 // is verified against the plugin server docs. Marker scraping of transcripts
 // (settleTask) is deliberately crude but schema-independent.
 
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { Plugin } from "@opencode/plugin";
 import {
@@ -62,22 +66,30 @@ interface Ctx {
   // server process's own CWD is the background service's CWD, NOT the
   // project's — file refs must resolve against location.directory
   // (ADR-0003), never process.cwd().
-  location: { directory: string };
+  location: { directory: string; project: { id: string } };
   options?: { model?: string };
   storage: HostStorage;
   agent: { transform(callback: (editor: AgentEditor) => void): Promise<unknown> };
   command: { transform(callback: (editor: CommandEditor) => void): Promise<unknown> };
   session: {
-    create(input?: { title?: string }): Promise<{ id: string }>;
-    switchAgent(input: { sessionID: string; agent: string }): Promise<unknown>;
-    switchModel(input: {
-      sessionID: string;
-      model: { providerID: string; id: string };
-    }): Promise<unknown>;
+    create(input?: {
+      title?: string;
+      location?: { directory: string };
+      agent?: string;
+      model?: { providerID: string; id: string };
+    }): Promise<{ id: string }>;
     prompt(input: { sessionID: string; text: string }): Promise<unknown>;
     wait(input: { sessionID: string }): Promise<void>;
     synthetic(input: { sessionID: string; text: string }): Promise<unknown>;
     context(input: { sessionID: string }): Promise<unknown>;
+  };
+  // Verified against the plugin server docs (Worktree operations) and the
+  // /api/worktree schema: create needs only projectID + name; `branch` must
+  // reference an EXISTING ref (spike: "fatal: invalid reference"), so the
+  // plugin never passes it — the developer session creates the branch.
+  worktree: {
+    create(input: { projectID: string; name: string }): Promise<{ directory: string }>;
+    remove(input: { projectID: string; directory: string; force: boolean }): Promise<unknown>;
   };
 }
 
@@ -130,6 +142,7 @@ export default Plugin.define({
   async setup(host) {
     const ctx = host as unknown as Ctx;
     const root = ctx.location.directory;
+    const projectID = ctx.location.project.id;
     // Spawned sessions default to the location's default model, which may be
     // an unsuitable free/queued variant that wedges long agent turns. A
     // "model" plugin option ("providerID/modelID") pins them explicitly.
@@ -202,25 +215,59 @@ export default Plugin.define({
       await tasks.setStatus(projectId, taskId, "done");
     };
 
-    /** Start (or resume) one task in a fresh developer session. Fire-and-forget:
-     * the command returns immediately; completion settles the task record. */
-    const startTask = async (projectId: string, task: Task, appDir: string) => {
+    /** The project's build worktree: created on first use, reused for every
+     * sequential task — one branch carries the whole build, and merging it
+     * is the owner's gate-2 decision (per-task worktrees would fork each
+     * task from HEAD and break dependency chains). If a stale directory
+     * lingers under the same name, the strategy mangles the path and we
+     * store whatever it returned. */
+    const ensureBuildWorktree = async (projectId: string): Promise<string> => {
+      const project = await projects.get(projectId);
+      if (!project) throw new Error(`unknown project: ${projectId}`);
+      if (project.worktree) {
+        try {
+          await access(project.worktree);
+          return project.worktree;
+        } catch {
+          // stale record (removed out-of-band) — fall through and recreate
+        }
+      }
+      const created = await ctx.worktree.create({ projectID, name: `${projectId}/build` });
+      await projects.update(projectId, (d) => ({ ...d, worktree: created.directory }));
+      return created.directory;
+    };
+
+    /** Start (or resume) one task in a developer session bound to the build
+     * worktree. Fire-and-forget: the command returns immediately; completion
+     * settles the task record. */
+    const startTask = async (
+      projectId: string,
+      task: Task,
+      worktreeDir: string,
+      plan: { spec: string; tasks: string },
+    ) => {
       const started = await tasks.setStatus(projectId, task.id, "in_progress");
+      const branch = `foundry/${projectId}`;
       const session = await ctx.session.create({
         title: `foundry: ${projectId}/${task.id} ${task.title}`,
+        location: { directory: worktreeDir },
+        agent: "developer",
+        ...(model ? { model } : {}),
       });
       await tasks.update(projectId, task.id, (t) => ({ ...t, sessionId: session.id }));
-      await ctx.session.switchAgent({ sessionID: session.id, agent: "developer" });
-      if (model) {
-        await ctx.session.switchModel({ sessionID: session.id, model });
-      }
       await ctx.session.prompt({
         sessionID: session.id,
         text: [
-          `Read ${appDir}/SPEC.md and ${appDir}/TASKS.md in the repository.`,
+          `Your work directory is the task worktree: ${worktreeDir} (a fresh checkout, detached HEAD).`,
+          `Switch to the build branch first — create it if missing: git checkout -b ${branch} (on a retry: git checkout ${branch}, then clean up leftovers from the failed attempt; check git status first).`,
+          `The approved plan lives in the canonical checkout — read (never modify) these absolute paths:`,
+          `  SPEC:  ${plan.spec}`,
+          `  TASKS: ${plan.tasks}`,
+          `If SPEC.md/TASKS.md are absent in the worktree (uncommitted in canonical), copy them in, commit them as your first commit, and tick the ${task.id} checkbox in the worktree copy of TASKS.md.`,
           `Execute ONLY task ${task.id} (its depends-on entries are already satisfied).`,
-          `Implement it, keep the test suite green, tick the ${task.id} checkbox in TASKS.md, commit small and often.`,
-          `Never push. Finish your final message with exactly one line:`,
+          `Install dependencies in the worktree first if needed (node_modules is not checked in; npm.ps1 may be policy-blocked on Windows — use npm.cmd).`,
+          `Keep the test suite green, commit small and often on ${branch}. Never touch the canonical checkout at ${root}. Never push.`,
+          `Finish your final message with exactly one line:`,
           `"TASK DONE: ${task.id}" on success, or "TASK FAILED: ${task.id}: <reason>" on failure.`,
         ].join("\n"),
       });
@@ -295,11 +342,11 @@ export default Plugin.define({
             await projects.transition(project.id, "spec_started");
             await projects.update(project.id, (d) => ({ ...d, specRef, tasksRef }));
 
-            const session = await ctx.session.create({ title: `foundry: plan ${project.name}` });
-            await ctx.session.switchAgent({ sessionID: session.id, agent: "architect" });
-            if (model) {
-              await ctx.session.switchModel({ sessionID: session.id, model });
-            }
+            const session = await ctx.session.create({
+              title: `foundry: plan ${project.name}`,
+              agent: "architect",
+              ...(model ? { model } : {}),
+            });
             await ctx.session.prompt({
               sessionID: session.id,
               text: [
@@ -356,10 +403,30 @@ export default Plugin.define({
               return;
             }
             if (project.phase === "awaiting_merge") {
-              await projects.transition(project.id, "merge_approved");
+              const merged = await projects.transition(project.id, "merge_approved");
+              // Best-effort worktree cleanup. The build branch survives in
+              // the repository (worktree removal never deletes refs), so
+              // removing the directory never discards committed work; a
+              // lingering process lock only defers directory cleanup.
+              let cleanupNote = "";
+              if (merged.worktree) {
+                try {
+                  await ctx.worktree.remove({
+                    projectID,
+                    directory: merged.worktree,
+                    force: false,
+                  });
+                  await projects.update(project.id, (d) => ({ ...d, worktree: undefined }));
+                  cleanupNote = " Build worktree removed.";
+                } catch (err) {
+                  cleanupNote = ` Build worktree cleanup deferred (${
+                    err instanceof Error ? err.message : String(err)
+                  }) — the branch is safe; remove the directory later or reuse it.`;
+                }
+              }
               await say(
                 sessionID,
-                `Foundry: gate 2 recorded — ${project.id} marked merged. (Owner performs the git merge; the plugin records the decision.)`,
+                `Foundry: gate 2 recorded — ${project.id} marked merged. (Owner performs the git merge; the plugin records the decision.)${cleanupNote}`,
               );
               return;
             }
@@ -442,10 +509,15 @@ export default Plugin.define({
               return;
             }
 
-            await startTask(project.id, next, path.dirname(project.tasksRef).replace(/\\/g, "/"));
+            const worktreeDir = await ensureBuildWorktree(project.id);
+            const planDir = path.dirname(project.tasksRef).replace(/\\/g, "/");
+            await startTask(project.id, next, worktreeDir, {
+              spec: resolveRef(root, project.specRef ?? `${planDir}/SPEC.md`),
+              tasks: resolveRef(root, project.tasksRef),
+            });
             await say(
               sessionID,
-              `Foundry: started ${next.id} — ${next.title} (settles itself; watch with /foundry-status ${project.id}).`,
+              `Foundry: started ${next.id} — ${next.title} in the build worktree (settles itself; watch with /foundry-status ${project.id}).`,
             );
           } catch (err) {
             await fail(sessionID, err);
@@ -510,6 +582,7 @@ export default Plugin.define({
               lines.push(
                 `- ${project.id} [${project.phase}]${project.ideaRef ? ` idea: ${project.ideaRef}` : ""}`,
               );
+              if (project.worktree) lines.push(`  worktree: ${project.worktree}`);
               const list = await tasks.list(project.id);
               if (list.length > 0) lines.push(`  tasks: ${taskTally(list)}`);
             }
