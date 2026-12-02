@@ -1,0 +1,50 @@
+# TASKS — CLI todo app
+
+Spec: `SPEC.md` in this folder (owner-approved before T1 starts).
+Execute in order. One task at a time; run `npm test` before marking any task
+done. Commit small and often inside the worktree.
+
+- [ ] **T1 — Scaffold the package** · depends-on: none
+  - Files: `package.json`, `.gitignore`, empty `test/todo.test.js` placeholder skipped (no placeholder — see T3)
+  - Do: create `package.json` per FR1 (`"type": "module"`, engines node >=20,
+    script `todo` → `node bin/todo.js`, `dependencies: {}`, devDependency
+    `vitest` only) and `.gitignore` per FR14 (`node_modules/`, `.todo.json`).
+    No source files yet.
+  - Acceptance: `npm install` succeeds; `npm run todo` exits 1 with usage on
+    stderr (a stub `bin/todo.js` printing usage is acceptable here, replaced in T4); `cat package.json` shows no runtime deps.
+
+- [ ] **T2 — Store module (load/save)** · depends-on: T1
+  - Files: `lib/store.js`, `test/store.test.js`
+  - Do: `load(filePath)` → parsed array; missing file → `[]`; invalid JSON →
+    throw with message `.todo.json is not valid JSON`; `save(filePath, tasks)`
+    → pinned format (2-space indent, trailing newline, UTF-8). Unit tests with
+    a temp dir per test (FR13 rules apply to any file writes).
+  - Acceptance: `npx vitest run test/store.test.js` green.
+
+- [ ] **T3 — Pure task operations** · depends-on: none (can parallel T2 after T1)
+  - Files: `lib/todo.js`, `test/todo.test.js`
+  - Do: `addTodo(tasks, text)` → returns new array with id = max+1 (else 1);
+    `markDone(tasks, id)`, `removeTodo(tasks, id)` (no renumbering; unknown id
+    → null/undefined result the CLI maps to the FR9 error); `formatList(tasks)`
+    → pinned ordering and `[ ]/[x] N: text` lines. All synchronous, no I/O.
+  - Acceptance: `npx vitest run test/todo.test.js` green — covers FR2–FR7, FR9
+    logic (add echo text, empty list text, ordering, id rules).
+
+- [ ] **T4 — CLI wiring (bin/todo.js)** · depends-on: T2, T3
+  - Files: `bin/todo.js`, `test/cli.test.js`
+  - Do: argv parsing + dispatch to lib, pinned stdout/stderr strings, exit
+    codes 0/1 (FR1–FR12). Integration tests spawn `process.execPath` +
+    `bin/todo.js` with `cwd` = fresh temp dir per test (FR13): each command's
+    happy path, all FR9/FR10/FR11 error paths, persistence of `.todo.json`
+    across two child-process runs.
+  - Acceptance: `npm test` green (store + todo + cli suites).
+
+- [ ] **T5 — Final verification** · depends-on: T4
+  - Files: none created; may pin a one-line `vitest.config.js` only if the
+    default include glob misses `test/*.test.js` (allowed, see SPEC risks).
+  - Do: fresh-checkout style check — `npm install && npm test` green from the
+    worktree root; confirm no `.todo.json` and no new files in the repo after
+    the run; walk the SPEC acceptance checklist and record results.
+  - Acceptance: `npm test` green in a clean install; every SPEC acceptance
+    checkbox either checked or explicitly flagged to QA; diff contains only
+    `playground/todo/**` files.
