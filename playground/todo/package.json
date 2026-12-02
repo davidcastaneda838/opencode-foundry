@@ -1,0 +1,18 @@
+{
+  "name": "todo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Zero-dependency CLI todo list (playground/todo)",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "todo": "node bin/todo.js",
+    "test": "vitest run"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "vitest": "^5.1.2"
+  }
+}

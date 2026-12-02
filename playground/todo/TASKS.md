@@ -4,7 +4,7 @@ Spec: `SPEC.md` in this folder (owner-approved before T1 starts).
 Execute in order. One task at a time; run `npm test` before marking any task
 done. Commit small and often inside the worktree.
 
-- [ ] **T1 — Scaffold the package** · depends-on: none
+- [x] **T1 — Scaffold the package** · depends-on: none — package.json (type module, engines >=20, `todo` script, deps {}, vitest ^5.1.2 only devDep), .gitignore, stub bin/todo.js (usage→stderr, exit 1); npm install + npm run todo verified
   - Files: `package.json`, `.gitignore`, empty `test/todo.test.js` placeholder skipped (no placeholder — see T3)
   - Do: create `package.json` per FR1 (`"type": "module"`, engines node >=20,
     script `todo` → `node bin/todo.js`, `dependencies: {}`, devDependency
