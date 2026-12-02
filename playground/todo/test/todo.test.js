@@ -68,6 +68,12 @@ describe("markDone", () => {
     expect(markDone([T1], 9)).toBeNull();
   });
 
+  it("is idempotent on an already-done task (accepted behavior, owner-pinned)", () => {
+    const { tasks, task } = markDone([T2], 2); // T2.done === true
+    expect(task).toEqual({ id: 2, text: "Walk dog", done: true });
+    expect(tasks).toEqual([T2]);
+  });
+
   it("never mutates the input array", () => {
     const before = [T1];
     markDone(before, 1);

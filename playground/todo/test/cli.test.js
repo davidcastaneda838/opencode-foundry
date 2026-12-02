@@ -176,6 +176,17 @@ describe("list (FR3, FR4, FR8)", () => {
     const { out } = await runCli(["list"], cwd);
     expect(out).toBe("[ ] 2: Walk dog\n[x] 1: Buy milk\n");
   });
+
+  it("never writes an existing store (FR8): file stays byte-identical", async () => {
+    const cwd = await freshDir();
+    await seed(cwd, [TASK(1, "Buy milk"), TASK(2, "Walk dog", true)]);
+    const before = await readFile(storeFile(cwd), "utf8");
+    const { code, out, err } = await runCli(["list"], cwd);
+    expect(code).toBe(0);
+    expect(err).toBe("");
+    expect(out).toBe("[ ] 1: Buy milk\n[x] 2: Walk dog\n");
+    expect(await readFile(storeFile(cwd), "utf8")).toBe(before);
+  });
 });
 
 describe("done (FR5, FR8)", () => {
@@ -188,6 +199,20 @@ describe("done (FR5, FR8)", () => {
     expect(out).toBe("Done 1: Buy milk\n");
     const tasks = JSON.parse(await readFile(storeFile(cwd), "utf8"));
     expect(tasks[0]).toEqual({ id: 1, text: "Buy milk", done: true });
+  });
+
+  it("is idempotent on an already-done task: same line, exit 0, store unchanged", async () => {
+    // Accepted behavior pinned per owner review: the spec defines no error
+    // path for re-done tasks; FR9/FR10's error families are closed lists.
+    const cwd = await freshDir();
+    await runCli(["add", "Buy milk"], cwd);
+    await runCli(["done", "1"], cwd);
+    const before = await readFile(storeFile(cwd), "utf8");
+    const { code, out, err } = await runCli(["done", "1"], cwd);
+    expect(code).toBe(0);
+    expect(err).toBe("");
+    expect(out).toBe("Done 1: Buy milk\n");
+    expect(await readFile(storeFile(cwd), "utf8")).toBe(before);
   });
 });
 
