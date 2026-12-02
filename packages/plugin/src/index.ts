@@ -12,6 +12,12 @@
 //   - stored file refs (ideaRef/specRef/tasksRef) are project-relative
 //     display strings; plugin-side file access resolves them against
 //     ctx.location.directory, never process.cwd() (ADR-0003)
+//   - /foundry-reset retries a failed/blocked task (state machine allows
+//     failed -> pending; interrupted in_progress tasks settle to failed
+//     via /foundry-run first)
+//   - a "model" plugin option ("providerID/modelID") pins spawned agent
+//     sessions to an explicit model; without it they inherit the location
+//     default, which may be a free/queued variant that wedges long turns
 //
 // The host context is typed structurally (see Ctx) on purpose: the plugin
 // must not depend on unpublished SDK type names, and each host API used here
@@ -57,12 +63,17 @@ interface Ctx {
   // project's — file refs must resolve against location.directory
   // (ADR-0003), never process.cwd().
   location: { directory: string };
+  options?: { model?: string };
   storage: HostStorage;
   agent: { transform(callback: (editor: AgentEditor) => void): Promise<unknown> };
   command: { transform(callback: (editor: CommandEditor) => void): Promise<unknown> };
   session: {
     create(input?: { title?: string }): Promise<{ id: string }>;
     switchAgent(input: { sessionID: string; agent: string }): Promise<unknown>;
+    switchModel(input: {
+      sessionID: string;
+      model: { providerID: string; id: string };
+    }): Promise<unknown>;
     prompt(input: { sessionID: string; text: string }): Promise<unknown>;
     wait(input: { sessionID: string }): Promise<void>;
     synthetic(input: { sessionID: string; text: string }): Promise<unknown>;
@@ -90,6 +101,16 @@ function lastMarker(transcript: unknown): { outcome: "done" | "failed"; taskId: 
   return { outcome: last[1] === "DONE" ? "done" : "failed", taskId: last[2] };
 }
 
+/** Parse a "providerID/modelID" plugin option. Model ids may themselves
+ * contain "/", so split on the first slash only. Returns undefined when
+ * absent or malformed (sessions then keep the location default model). */
+function parseModelRef(raw: string | undefined): { providerID: string; id: string } | undefined {
+  if (!raw) return undefined;
+  const idx = raw.indexOf("/");
+  if (idx <= 0 || idx === raw.length - 1) return undefined;
+  return { providerID: raw.slice(0, idx), id: raw.slice(idx + 1) };
+}
+
 function taskTally(tasks: Task[]): string {
   const done = tasks.filter((t) => t.status === "done").length;
   const current = tasks.find((t) => t.status === "in_progress");
@@ -109,6 +130,10 @@ export default Plugin.define({
   async setup(host) {
     const ctx = host as unknown as Ctx;
     const root = ctx.location.directory;
+    // Spawned sessions default to the location's default model, which may be
+    // an unsuitable free/queued variant that wedges long agent turns. A
+    // "model" plugin option ("providerID/modelID") pins them explicitly.
+    const model = parseModelRef(ctx.options?.model);
     const kv: KV = kvFromStorage(ctx.storage);
     const projects = new ProjectRepo(kv);
     const tasks = new TaskRepo(kv);
@@ -186,6 +211,9 @@ export default Plugin.define({
       });
       await tasks.update(projectId, task.id, (t) => ({ ...t, sessionId: session.id }));
       await ctx.session.switchAgent({ sessionID: session.id, agent: "developer" });
+      if (model) {
+        await ctx.session.switchModel({ sessionID: session.id, model });
+      }
       await ctx.session.prompt({
         sessionID: session.id,
         text: [
@@ -269,6 +297,9 @@ export default Plugin.define({
 
             const session = await ctx.session.create({ title: `foundry: plan ${project.name}` });
             await ctx.session.switchAgent({ sessionID: session.id, agent: "architect" });
+            if (model) {
+              await ctx.session.switchModel({ sessionID: session.id, model });
+            }
             await ctx.session.prompt({
               sessionID: session.id,
               text: [
@@ -395,6 +426,48 @@ export default Plugin.define({
             await say(
               sessionID,
               `Foundry: started ${next.id} — ${next.title} (settles itself; watch with /foundry-status ${project.id}).`,
+            );
+          } catch (err) {
+            await fail(sessionID, err);
+          }
+        },
+      });
+
+      editor.add({
+        name: "foundry-reset",
+        description:
+          "Foundry: reset a failed (or blocked) task to pending for a retry (/foundry-reset <projectId> <taskId>)",
+        execute: async ({ sessionID, prompt }) => {
+          try {
+            const args = prompt.text.trim().split(/\s+/).filter(Boolean);
+            const [projectId, taskId] = args;
+            if (!projectId || !taskId) {
+              await say(sessionID, "Usage: /foundry-reset <projectId> <taskId>");
+              return;
+            }
+            const project = await projects.get(projectId);
+            if (!project) {
+              await say(sessionID, `Unknown Foundry project: ${projectId}`);
+              return;
+            }
+            const task = await tasks.get(projectId, taskId);
+            if (!task) {
+              await say(sessionID, `Unknown task: ${projectId}/${taskId}`);
+              return;
+            }
+            if (task.status !== "failed" && task.status !== "blocked") {
+              await say(
+                sessionID,
+                `Only failed/blocked tasks can be reset (${taskId} is "${task.status}"). ` +
+                  `For an interrupted in_progress task, run /foundry-run ${projectId} first to settle it.`,
+              );
+              return;
+            }
+            const attempts = task.attempts;
+            await tasks.setStatus(projectId, taskId, "pending");
+            await say(
+              sessionID,
+              `Foundry: reset ${projectId}/${taskId} to pending (prior attempts: ${attempts}). Next: /foundry-run ${projectId}`,
             );
           } catch (err) {
             await fail(sessionID, err);
