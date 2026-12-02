@@ -1,0 +1,16 @@
+{
+  "name": "foundry-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Harness-agnostic core: task model, workflow state machine, storage port. No OpenCode imports.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.2"
+  }
+}
