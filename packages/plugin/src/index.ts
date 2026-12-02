@@ -322,7 +322,8 @@ export default Plugin.define({
 
       editor.add({
         name: "foundry-approve",
-        description: "Foundry: record an owner gate approval (/foundry-approve <projectId>)",
+        description:
+          "Foundry: record an owner gate decision (/foundry-approve <projectId> [reject]) — plan, QA, and merge gates",
         execute: async ({ sessionID, prompt }) => {
           try {
             const project = await loadProject(sessionID, firstArg(prompt.text));
@@ -332,6 +333,25 @@ export default Plugin.define({
               await say(
                 sessionID,
                 `Foundry: gate 1 passed — plan for ${project.id} approved, build phase started.\nNext: /foundry-run ${project.id} (repeat as tasks complete; /foundry-status ${project.id} to watch).`,
+              );
+              return;
+            }
+            if (project.phase === "awaiting_qa") {
+              // QA gate (the third owner decision point): approve fires
+              // qa_passed -> awaiting_merge; an explicit reject fires
+              // qa_failed -> building so fixes can re-enter the run loop.
+              if (/\b(reject|fail(ed)?)\b/i.test(prompt.text)) {
+                await projects.transition(project.id, "qa_failed");
+                await say(
+                  sessionID,
+                  `Foundry: QA gate failed — ${project.id} is back in "building". Address the findings, then /foundry-run ${project.id}.`,
+                );
+                return;
+              }
+              await projects.transition(project.id, "qa_passed");
+              await say(
+                sessionID,
+                `Foundry: QA gate passed — ${project.id} is at the merge gate. Merge when satisfied, then /foundry-approve ${project.id} to record it.`,
               );
               return;
             }
@@ -345,7 +365,7 @@ export default Plugin.define({
             }
             await say(
               sessionID,
-              `Nothing to approve: ${project.id} is in phase "${project.phase}". Gates apply at "awaiting_plan" and "awaiting_merge".`,
+              `Nothing to approve: ${project.id} is in phase "${project.phase}". Gates apply at "awaiting_plan", "awaiting_qa", and "awaiting_merge".`,
             );
           } catch (err) {
             await fail(sessionID, err);
@@ -410,7 +430,7 @@ export default Plugin.define({
                 await projects.transition(project.id, "build_completed");
                 await say(
                   sessionID,
-                  `Foundry: all tasks done for ${project.id}. Next: QA — switch to the qa agent and verify against ${project.specRef}, then /foundry-approve ${project.id} after merging.`,
+                  `Foundry: all tasks done for ${project.id}. Next: QA — switch to the qa agent and verify against ${project.specRef}, then /foundry-approve ${project.id} to pass the QA gate; merge when satisfied, then /foundry-approve ${project.id} again to record it.`,
                 );
                 return;
               }
