@@ -1,0 +1,17 @@
+{
+  "name": "repeat",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Zero-dependency text-repetition CLI (playground/repeat)",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "vitest": "^5.1.2"
+  }
+}
