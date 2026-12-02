@@ -4,7 +4,7 @@ Spec: `SPEC.md` in this folder (owner-approved before T1 starts).
 Execute in order. One task at a time; run `npm test` before marking any task
 done. Commit small and often inside the worktree.
 
-- [ ] **T1 — Scaffold package and runnable CLI skeleton** · depends-on: none
+- [x] **T1 — Scaffold package and runnable CLI skeleton** · depends-on: none — Scaffolded the ESM/Vitest package with generated lockfile and ignore rules; structure tests and the zero-argument missing-args CLI contract pass.
   - Files: `package.json`, `package-lock.json`, `.gitignore`,
     `bin/repeat.js`, `test/structure.test.js`, `test/cli.test.js`
   - Do: create the FR1 package with ESM, Node >=20, `npm test`, no runtime
