@@ -28,7 +28,7 @@ done. Commit small and often inside the worktree.
     `node bin/greet.js Ada` prints exactly `Hello, Ada!` and exits 0;
     `node bin/greet.js Ada --formal` prints exactly `Good day, Ada.` and exits 0.
 
-- [ ] **T3 — Complete CLI error and edge-case coverage** · depends-on: T2
+- [x] **T3 — Complete CLI error and edge-case coverage** · depends-on: T2 — Extended child-process CLI tests for every invalid family and quoted multi-word names; no implementation change was needed.
   - Files: `test/cli.test.js`; `bin/greet.js` only to fix an implementation
     defect exposed by tests (stop and flag any SPEC contradiction)
   - Do: extend child-process tests to cover exact streams and exit codes for
