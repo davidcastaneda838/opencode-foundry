@@ -16,7 +16,7 @@ done. Commit small and often inside the worktree.
     `node bin/repeat.js` exits 1 with empty stdout and exactly
     `Usage: node bin/repeat.js <text> <count> [--sep <s>]\n` on stderr.
 
-- [ ] **T2 — Implement join logic and valid CLI behavior** · depends-on: T1
+- [x] **T2 — Implement join logic and valid CLI behavior** · depends-on: T1 — Added pure `joinRepeats` with separators only between copies, strict grammar validation/dispatch in the CLI, unit tests, and success-path CLI tests including `--sep ""`.
   - Files: `lib/repeat.js`, `bin/repeat.js`, `test/repeat.test.js`,
     `test/cli.test.js`
   - Do: add pure `joinRepeats(text, count, separator = "")` per FR2–FR4.
