@@ -40,3 +40,19 @@ Right now the repository is in **Phase 0**: there is no plugin code. The OpenCod
 - `docs/scope.md` — project scope, v2 (plugin architecture)
 - `docs/decisions/` — architecture decision records
 - `playground/` — toy apps validating the loop
+
+## Project status protocol (local addition, 2026-12-05)
+
+The content above this section may be managed by upstream or other tooling — do not
+modify it. These rules are local and govern how sessions work in this repository.
+
+- At session start, BEFORE any work: read `status.md` and run `git log --oneline -15`.
+  Report where the project stands, then continue from the first unchecked item in "Next up".
+- Work ONE step at a time: few files, one clear outcome, verifiable. After each step,
+  check it off in `status.md` and commit exactly once: `step N: <short description>`.
+- If context is running low or the session is ending: update `status.md` "In progress"
+  FIRST — it is the handoff to the next session.
+- Do not re-litigate decisions recorded in `status.md → Conventions & decisions`.
+- Keep "Next up" to ~10 detailed steps; keep coarser plans in "Backlog".
+- If `status.md` predates this protocol and uses its own format, respect its structure
+  and update it in place rather than reformatting it.
